@@ -21,7 +21,7 @@ cd frontend && npm ci && npm run build
 ```
 
 ## Banco de dados
-- Produção: Supabase, projeto `xgqjihgzhpmcpukmjmbv` (Projeto2-FMC), schema `projeto2`. Mudanças de schema só por nova migration Flyway em `backend/src/main/resources/db/migration/` (compatível com PostgreSQL e H2).
+- Produção: Neon, projeto `summer-resonance-08435765` (projeto2-fmc, aws-us-east-1, org Gabriel), banco e schema `projeto2`. O Supabase antigo (`xgqjihgzhpmcpukmjmbv`) está pausado e não é mais usado. Mudanças de schema só por nova migration Flyway em `backend/src/main/resources/db/migration/` (compatível com PostgreSQL e H2).
 - **Qualquer escrita no banco de produção exige confirmação do usuário.**
 
 ## Design e front-end

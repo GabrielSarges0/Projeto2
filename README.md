@@ -11,7 +11,7 @@ O projeto é dividido em uma arquitetura desacoplada:
 - **Backend (`/backend`)**:
   - **Framework**: Spring Boot 4 (Java 21).
   - **Persistência**: Spring Data JPA com Hibernate.
-  - **Banco de Dados**: PostgreSQL no Supabase (projeto `Projeto2-FMC`, schema `projeto2`) em produção; H2 em modo arquivo (`./data/projeto2`) só para rodar localmente.
+  - **Banco de Dados**: PostgreSQL no Neon (projeto `projeto2-fmc`, schema `projeto2`) em produção; H2 em modo arquivo (`./data/projeto2`) só para rodar localmente.
   - **Migrações**: Flyway (`db/migration/V3`…`V9`). V6–V9: prazo dos lembretes, situação dos imóveis, tabela `app_record` (módulos compartilhados) e dados iniciais.
   - **Segurança**: Spring Security com CORS configurado para Next.js.
   - **Validações**: Bean Validation com validador de CPF/CNPJ brasileiro.
@@ -28,7 +28,7 @@ O projeto é dividido em uma arquitetura desacoplada:
 |---|---|---|
 | Frontend (`/frontend`) | Vercel | A cada push na `main` (integração Vercel ↔ GitHub, *Root Directory* = `frontend`) |
 | Backend (`/backend`) | Render, plano free (`render.yaml`, `backend/Dockerfile`) | A cada push na `main` que altere `backend/` |
-| Banco | Supabase `Projeto2-FMC` (sa-east-1), schema `projeto2`, usuário `projeto2_app` | Migrations Flyway rodam ao iniciar o backend |
+| Banco | Neon `projeto2-fmc` (aws-us-east-1, org Gabriel), banco `projeto2`, schema `projeto2`, usuário `projeto2_app` | Migrations Flyway rodam ao iniciar o backend |
 
 - O backend usa o perfil `prod` (`application-prod.properties`) e lê `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `APP_ADMIN_USER` e `APP_ADMIN_PASSWORD` do Render — nunca do Git.
 - **Login:** o painel aceita **qualquer conta** (e-mail válido + senha de 6+ caracteres) em `/login` ou `/cadastro`. O backend devolve um token assinado (12 h) que o frontend guarda só na aba aberta (`sessionStorage`); toda a API exige esse token (`Authorization: Bearer …`). A senha não é armazenada — o login serve para identificar quem fez cada ação. O usuário técnico `APP_ADMIN_*` continua aceito via HTTP Basic para scripts.
