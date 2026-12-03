@@ -11,7 +11,7 @@ Este documento detalha em nível de engenharia toda a evolução do **Projeto2**
 | **Repositórios GitHub** | `gpss-sarges/Projeto2` / `GabrielSarges0/Projeto2` | Conta dona para merge em produção: `gpss-sarges` (`github_stour-sass`). |
 | **Frontend (Produção)** | Vercel (`https://projetocesarschool.vercel.app`) | Projeto `projeto_dois` (time `gpss-cesarschool`), Root Directory: `frontend`. Next.js App Router, TypeScript, CSS Modules. |
 | **Backend API (Produção)** | Render (`https://projeto2-fmc-api.onrender.com`) | Spring Boot 3 + Java 21 + Maven (`./mvnw -B package`), empacotado via `backend/Dockerfile` e orquestrado por `render.yaml`. |
-| **Banco de Dados** | Supabase PostgreSQL (`xgqjihgzhpmcpukmjmbv`) | Projeto `Projeto2-FMC`, schema isolado `projeto2`. Em testes locais/CI usa H2 in-memory. |
+| **Banco de Dados** | Neon PostgreSQL 17 (`summer-resonance-08435765`) | Projeto `projeto2-fmc` (aws-us-east-1), schema isolado `projeto2`. Substituiu o Supabase `Projeto2-FMC` (pausado) em 03/12/2026. Em testes locais/CI usa H2 in-memory. |
 | **Migrações de Banco** | Flyway (`backend/src/main/resources/db/migration/`) | SQL estritamente compatível com PostgreSQL e H2. Aplicadas automaticamente pelo perfil `prod`. |
 | **Design & Protótipo** | Figma (`IvNhLg0cTwcZo15D5YF9vI`) | Alinhado à planilha oficial `Sprints + backlog + Ciclo de Vida` (Google Sheets `gpss@cesar.school`). |
 
