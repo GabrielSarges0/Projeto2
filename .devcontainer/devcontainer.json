@@ -16,9 +16,9 @@
   "postStartCommand": "bash .devcontainer/start.sh",
   "secrets": {
     "NEXT_PUBLIC_API_URL": { "description": "API usada pelo frontend em `npm run dev` (produção: https://projeto2-fmc-api.onrender.com)." },
-    "DATABASE_URL": { "description": "JDBC do Supabase Projeto2-FMC. Só é usada com SPRING_PROFILES_ACTIVE=prod." },
-    "DATABASE_USER": { "description": "Usuário projeto2_app do Supabase." },
-    "DATABASE_PASSWORD": { "description": "Senha do usuário projeto2_app." },
+    "DATABASE_URL": { "description": "JDBC do Neon Projeto2-FMC (host sem -pooler). Só é usada com SPRING_PROFILES_ACTIVE=prod." },
+    "DATABASE_USER": { "description": "Usuário do banco no Neon." },
+    "DATABASE_PASSWORD": { "description": "Senha do usuário do banco no Neon." },
     "APP_ADMIN_USER": { "description": "Login do painel no perfil prod." },
     "APP_ADMIN_PASSWORD": { "description": "Senha do painel no perfil prod (mínimo de 8 caracteres)." }
   },
