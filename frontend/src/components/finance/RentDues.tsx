@@ -5,7 +5,7 @@ import Link from "next/link";
 import { HandCoins } from "lucide-react";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { useCan } from "@/lib/permissions";
-import { openRents, receivePaymentHref, refLabel } from "@/lib/rent";
+import { openRents, receiveNextPaymentHref, receivePaymentHref, refLabel } from "@/lib/rent";
 import { FINANCE_CHANGED_EVENT, financialApi, type FinancialMovement } from "@/lib/financial-api";
 import type { Client } from "@/lib/schemas";
 
@@ -59,7 +59,14 @@ export function RentDues({ client, movements, showName = false }: { client: Clie
     <section>
       <h3 style={{ fontSize: 15, margin: "4px 0 8px", color: "var(--ui-primary)" }}>{title}</h3>
       {open.length === 0 ? (
-        <p className="ui-field-hint">Nenhum aluguel em aberto.</p>
+        <p className="ui-field-hint" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          Nenhum aluguel em aberto.
+          {canEdit ? (
+            <Link href={receiveNextPaymentHref(client.id)} className="ui-btn ui-btn-secondary ui-btn-sm">
+              <HandCoins size={14} aria-hidden="true" /> Receber pagamento adiantado
+            </Link>
+          ) : null}
+        </p>
       ) : (
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
           {shown.map((rent) => (

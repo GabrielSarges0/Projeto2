@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { AlertTriangle, Download, ExternalLink, FilePlus2, Paperclip, Pencil, Plus, RefreshCw, Trash2, UserCheck, Users } from "lucide-react";
+import { AlertTriangle, Download, ExternalLink, FilePlus2, HandCoins, Paperclip, Pencil, Plus, RefreshCw, Trash2, UserCheck, Users } from "lucide-react";
+import { receiveNextPaymentHref } from "@/lib/rent";
 import { RentDues, useAllMovements } from "@/components/finance/RentDues";
 import { AppShell } from "@/components/layout/AppShell";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -319,6 +320,14 @@ function ClientesWorkspace() {
                               <Pencil size={14} aria-hidden="true" /> Editar
                             </button>
                           ) : null}
+                          <Link href={`/documentos?novo=contrato&cliente=${client.id}`} className="ui-btn ui-btn-secondary ui-btn-sm" aria-label={`Gerar contrato de ${client.name}`}>
+                            <FilePlus2 size={14} aria-hidden="true" /> Gerar contrato
+                          </Link>
+                          {canEdit && client.contractStatus !== "Em Análise" ? (
+                            <Link href={receiveNextPaymentHref(client.id)} className="ui-btn ui-btn-primary ui-btn-sm" aria-label={`Receber pagamento de ${client.name}`}>
+                              <HandCoins size={14} aria-hidden="true" /> Receber pagamento
+                            </Link>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -406,8 +415,32 @@ function ClientesWorkspace() {
           clients={clients}
           onClose={() => setFormTarget(null)}
           onSave={async (client, occupyProperty) => {
+            const previous = formTarget === "new" ? null : formTarget;
             await clientsStore.save(client);
             let warning = "";
+            if (client.contractStatus === "Em Análise") {
+              // Contrato em análise não ocupa imóvel: o imóvel em que o cliente estava volta a ficar disponível.
+              const names = new Set([normalizeText(client.name), previous ? normalizeText(previous.name) : ""].filter(Boolean));
+              const codes = new Set([client.propertyCode, previous?.propertyCode].filter(Boolean));
+              const toFree = properties.filter(
+                (item) => codes.has(item.registrationCode) && item.status === "OCUPADO" && names.has(normalizeText(item.currentTenant ?? ""))
+              );
+              for (const property of toFree) {
+                try {
+                  const updated = await propertiesApi.update(property.id, {
+                    address: property.address,
+                    currentTenant: null,
+                    monthlyRent: property.monthlyRent,
+                    status: "DISPONIVEL",
+                    notes: property.notes,
+                  });
+                  setProperties((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+                  notifyFinanceChanged();
+                } catch (error) {
+                  warning = ` (imóvel ${property.registrationCode} não liberado: ${errorMessage(error)})`;
+                }
+              }
+            }
             if (occupyProperty) {
               const property = properties.find((item) => item.registrationCode === client.propertyCode);
               if (property) {
@@ -684,7 +717,7 @@ function ClientFormModal({
     setSaving(true);
     setFormError("");
     try {
-      await onSave(saved, occupy);
+      await onSave(saved, occupy && !form.inAnalysis);
     } catch (error) {
       setFormError(errorMessage(error));
       setSaving(false);
@@ -768,8 +801,14 @@ function ClientFormModal({
           <input type="checkbox" checked={form.inAnalysis} onChange={(e) => toggleAnalysis(e.target.checked)} /> Contrato em análise (ainda não assinado)
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, minHeight: 24 }}>
-          <input type="checkbox" checked={occupy} onChange={(e) => setOccupy(e.target.checked)} /> Marcar o imóvel como ocupado por este inquilino
+          <input type="checkbox" checked={occupy && !form.inAnalysis} disabled={form.inAnalysis} onChange={(e) => setOccupy(e.target.checked)} /> Marcar o
+          imóvel como ocupado por este inquilino
         </label>
+        {form.inAnalysis ? (
+          <p className="ui-field-hint" style={{ margin: "-6px 0 0" }}>
+            Contrato em análise não ocupa imóvel. Ao salvar, o imóvel em que este cliente estava volta a ficar disponível.
+          </p>
+        ) : null}
 
         <h3 style={{ margin: "6px 0 0", fontSize: 15, color: "var(--ui-primary)" }}>Fiador</h3>
         <div className="ui-form-grid">

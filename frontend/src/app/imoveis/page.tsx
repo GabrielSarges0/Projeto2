@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Building2, Eye, House, KeyRound, Pencil, Plus, Wrench } from "lucide-react";
+import { Building2, Eye, HandCoins, House, KeyRound, Pencil, Plus, Wrench } from "lucide-react";
+import { receivePropertyPaymentHref } from "@/lib/rent";
 import { RentDues } from "@/components/finance/RentDues";
 import { AppShell } from "@/components/layout/AppShell";
 import { Field } from "@/components/ui/Field";
@@ -229,6 +230,11 @@ export default function ImoveisPage() {
                           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setEditing(item)}>
                             <Pencil size={14} aria-hidden="true" /> Alterar situação
                           </button>
+                        ) : null}
+                        {canEdit && item.status === "OCUPADO" ? (
+                          <Link href={receivePropertyPaymentHref(item.registrationCode)} className="ui-btn ui-btn-primary ui-btn-sm">
+                            <HandCoins size={14} aria-hidden="true" /> Receber pagamento
+                          </Link>
                         ) : null}
                       </div>
                     </td>

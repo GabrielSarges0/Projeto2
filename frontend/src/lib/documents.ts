@@ -85,3 +85,11 @@ export async function updateDocument(document: DocumentItem): Promise<void> {
 export function documentHref(id: string): string {
   return `/documentos?doc=${encodeURIComponent(id)}`;
 }
+
+/** A pasta do Ministério Público (e o que está dentro dela) vem sempre antes das outras; o resto em ordem alfabética. */
+export function compareFolders(a: { id: string; label: string }, b: { id: string; label: string }): number {
+  const isMp = (item: { id: string; label: string }) =>
+    item.id === FOLDER_IDS.ministerioPublico || /^minist[eé]rio p[uú]blico\b/i.test(item.label.trim());
+  const rank = Number(!isMp(a)) - Number(!isMp(b));
+  return rank || a.label.localeCompare(b.label);
+}

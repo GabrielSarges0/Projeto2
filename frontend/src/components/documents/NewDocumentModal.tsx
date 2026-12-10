@@ -6,7 +6,7 @@ import { ArrowLeft, FilePlus2, FileText, Paperclip, PenLine, Settings2, ShieldCh
 import { Field } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { clientPrefill, currentClientOfProperty } from "@/lib/client-prefill";
-import { createDocument } from "@/lib/documents";
+import { compareFolders, createDocument } from "@/lib/documents";
 import { ACCEPTED_FILE_TYPES, fileTooLargeMessage } from "@/lib/files";
 import { errorMessage, propertiesApi, type PropertyItem } from "@/lib/financial-api";
 import { formatFileSize, formatMoneyInput, isValidIsoDate, parseMoney, todayIso } from "@/lib/format";
@@ -119,7 +119,7 @@ const choiceStyle = {
 
 function FolderSelect({ folders, value, onChange }: { folders: Folder[]; value: string; onChange: (value: string) => void }) {
   const options = useMemo(
-    () => folders.map((folder) => ({ id: folder.id, label: folderPathOf(folder.id, folders) })).sort((a, b) => a.label.localeCompare(b.label)),
+    () => folders.map((folder) => ({ id: folder.id, label: folderPathOf(folder.id, folders) })).sort(compareFolders),
     [folders]
   );
   return (

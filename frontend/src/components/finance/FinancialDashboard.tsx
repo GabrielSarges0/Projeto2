@@ -20,6 +20,8 @@ import {
 import { MONTHS, formatCurrency, formatDate } from "@/lib/format";
 import { useCan } from "@/lib/permissions";
 import { useRecords } from "@/lib/records";
+import { clientOfProperty } from "@/lib/client-prefill";
+import { nextRentRef } from "@/lib/rent";
 import { clientSchema, documentSchema, type DocumentItem } from "@/lib/schemas";
 import { HistoryView } from "./HistoryView";
 import { EntryModal, ExpenseModal, type RentPaymentTarget } from "./TransactionModals";
@@ -49,10 +51,12 @@ export function FinancialDashboard() {
   const canEdit = useCan("edit");
   const canReadClients = useCan("personal");
   const clientsStore = useRecords("clients", clientSchema, { enabled: canReadClients });
-  const [pendingPayment, setPendingPayment] = useState<{ clientId: string; ref: string } | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<{ clientId: string | null; propertyCode: string | null; ref: string | null } | null>(null);
+  const [initialProperty, setInitialProperty] = useState<string | undefined>(undefined);
   const [rentPayment, setRentPayment] = useState<RentPaymentTarget | null>(null);
 
-  // Links de outras telas: ?mes=10&ano=2026 (atalho do Painel) e ?receber=<cliente>&ref=AAAA-MM ("Receber pagamento").
+  // Links de outras telas: ?mes=10&ano=2026 (atalho do Painel), ?receber=<cliente>[&ref=AAAA-MM] e ?imovel=<código>
+  // ("Receber pagamento" na ficha, em Clientes e em Imóveis).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const mes = Number(params.get("mes"));
@@ -61,24 +65,48 @@ export function FinancialDashboard() {
     if (Number.isInteger(mes) && mes >= 1 && mes <= 12) setMonth(mes);
     if (Number.isInteger(ano) && ano >= 2000 && ano <= 2100) setYear(ano);
     const clientId = params.get("receber");
+    const propertyCode = params.get("imovel");
     const ref = params.get("ref");
-    if (clientId && ref && /^\d{4}-\d{2}$/.test(ref)) setPendingPayment({ clientId, ref });
+    if (clientId || propertyCode) {
+      setPendingPayment({ clientId, propertyCode, ref: ref && /^\d{4}-\d{2}$/.test(ref) ? ref : null });
+    }
     if (params.size > 0) window.history.replaceState(null, "", "/financeiro");
   }, []);
 
-  // Abre a entrada do aluguel quando o contrato chega do servidor.
+  // Abre a entrada do aluguel quando o contrato chega do servidor; sem mês informado, recebe o mais antigo em aberto.
   useEffect(() => {
-    if (!pendingPayment || clientsStore.loading) return;
-    const client = clientsStore.items.find((item) => item.id === pendingPayment.clientId);
+    if (!pendingPayment || clientsStore.loading || (pendingPayment.propertyCode && properties.length === 0)) return;
+    const request = pendingPayment;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- contrato chega depois da abertura
     setPendingPayment(null);
-    if (!client || !canEdit) {
-      show(canEdit ? "Contrato não encontrado para receber o pagamento." : "Seu papel não pode registrar entradas.", "error");
+    if (!canEdit) {
+      show("Seu papel não pode registrar entradas.", "error");
       return;
     }
-    setRentPayment({ client, ref: pendingPayment.ref });
-    setModal("entry");
-  }, [pendingPayment, clientsStore.loading, clientsStore.items, canEdit, show]);
+    const property = request.propertyCode ? properties.find((item) => item.registrationCode === request.propertyCode) : undefined;
+    const client = request.clientId
+      ? clientsStore.items.find((item) => item.id === request.clientId)
+      : request.propertyCode
+        ? clientOfProperty(clientsStore.items, request.propertyCode, property?.currentTenant)
+        : null;
+    if (!client) {
+      // Imóvel sem contrato cadastrado: abre a entrada com o imóvel escolhido.
+      setRentPayment(null);
+      setInitialProperty(request.propertyCode ?? undefined);
+      setModal("entry");
+      return;
+    }
+    const open = (ref: string) => {
+      setRentPayment({ client, ref });
+      setModal("entry");
+    };
+    if (request.ref) open(request.ref);
+    else
+      financialApi
+        .allMovements()
+        .then((all) => open(nextRentRef(client, all)))
+        .catch(() => open(nextRentRef(client, [])));
+  }, [pendingPayment, clientsStore.loading, clientsStore.items, properties, canEdit, show]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,6 +154,7 @@ export function FinancialDashboard() {
   function handleSaved(movement: FinancialMovement, warning?: string) {
     setModal(null);
     setRentPayment(null);
+    setInitialProperty(undefined);
     const [y, m] = movement.date.split("-").map(Number);
     if (y !== year || m !== month) {
       setYear(y);
@@ -243,9 +272,11 @@ export function FinancialDashboard() {
           properties={properties}
           documents={documents}
           rentPayment={rentPayment ?? undefined}
+          initialProperty={initialProperty}
           onClose={() => {
             setModal(null);
             setRentPayment(null);
+            setInitialProperty(undefined);
           }}
           onSaved={handleSaved}
         />

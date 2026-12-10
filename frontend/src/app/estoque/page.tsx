@@ -440,7 +440,7 @@ function PurchaseModal({
           <Field label="Data da compra" error={errors.date} required>
             {(props) => <input {...props} type="date" className="ui-input" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} />}
           </Field>
-          <Field label="Recibo da compra" error={errors.receipt} hint="Opcional (Backlog 8.2).">
+          <Field label="Recibo da compra" error={errors.receipt} hint="Opcional.">
             {(props) => <input {...props} type="file" className="ui-input" accept={ACCEPTED_FILE_TYPES} onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} />}
           </Field>
         </div>
@@ -496,7 +496,7 @@ function WithdrawModal({
     if (reasonError) found.reason = reasonError;
     const dateError = pastDateError(date, "Data");
     if (dateError) found.date = dateError;
-    if (type === "DESCARTE" && !photo) found.photo = "No descarte, anexe uma foto do item (Backlog 8.3).";
+    if (type === "DESCARTE" && !photo) found.photo = "No descarte, anexe uma foto do item.";
     if (photo) {
       const tooLarge = fileTooLargeMessage(photo);
       if (tooLarge) found.photo = tooLarge;

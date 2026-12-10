@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { clientPrefill } from "@/lib/client-prefill";
-import { FOLDER_IDS, createDocument } from "@/lib/documents";
+import { FOLDER_IDS, compareFolders, createDocument } from "@/lib/documents";
 import { deleteFileContent, downloadDataUrl, downloadText, loadFileContent } from "@/lib/files";
 import { errorMessage } from "@/lib/financial-api";
 import { formatDate, newId, normalizeText, todayIso } from "@/lib/format";
@@ -122,7 +122,9 @@ export default function DocumentosPage() {
   const searching = term.length > 0 || category !== "ALL";
   const visibleFolders = searching
     ? []
-    : folders.filter((folder) => folder.parentId === currentFolderId).sort((a, b) => a.name.localeCompare(b.name));
+    : folders
+        .filter((folder) => folder.parentId === currentFolderId)
+        .sort((a, b) => compareFolders({ id: a.id, label: a.name }, { id: b.id, label: b.name }));
   const visibleDocs = documents
     .filter((doc) => {
       if (category !== "ALL" && doc.category !== category) return false;
@@ -677,7 +679,7 @@ function EditDocumentModal({
   const [description, setDescription] = useState(doc.description);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const options = folders.map((folder) => ({ id: folder.id, label: folderPathOf(folder.id, folders) })).sort((a, b) => a.label.localeCompare(b.label));
+  const options = folders.map((folder) => ({ id: folder.id, label: folderPathOf(folder.id, folders) })).sort(compareFolders);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -764,7 +766,7 @@ function ScanModal({
   const [category, setCategory] = useState<DocumentCategory>("Outro");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const options = folders.map((folder) => ({ id: folder.id, label: folderPathOf(folder.id, folders) })).sort((a, b) => a.label.localeCompare(b.label));
+  const options = folders.map((folder) => ({ id: folder.id, label: folderPathOf(folder.id, folders) })).sort(compareFolders);
 
   useEffect(() => {
     if (!file) return;

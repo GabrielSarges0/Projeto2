@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Paperclip, Plus, X } from "lucide-react";
 import { Field } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
-import { currentClientOfProperty } from "@/lib/client-prefill";
+import { clientOfProperty } from "@/lib/client-prefill";
 import { FOLDER_IDS, createDocument, updateDocument } from "@/lib/documents";
 import { ACCEPTED_FILE_TYPES, fileTooLargeMessage } from "@/lib/files";
 import {
@@ -15,7 +15,7 @@ import {
   type FinancialMovement,
   type PropertyItem,
 } from "@/lib/financial-api";
-import { formatCurrency, formatMoneyInput, normalizeText, parseMoney, toCents, todayIso } from "@/lib/format";
+import { formatCurrency, formatMoneyInput, parseMoney, toCents, todayIso } from "@/lib/format";
 import { useCan } from "@/lib/permissions";
 import { useRecords } from "@/lib/records";
 import { refLabel } from "@/lib/rent";
@@ -148,12 +148,19 @@ function documentTypeOf(value: string): "CPF" | "CNPJ" {
   return value.replace(/\D/g, "").length > 11 ? "CNPJ" : "CPF";
 }
 
-export function EntryModal({ properties, documents, onClose, onSaved, rentPayment }: CommonProps & { rentPayment?: RentPaymentTarget }) {
+export function EntryModal({
+  properties,
+  documents,
+  onClose,
+  onSaved,
+  rentPayment,
+  initialProperty,
+}: CommonProps & { rentPayment?: RentPaymentTarget; initialProperty?: string }) {
   const payer = rentPayment?.client;
   const [documentType, setDocumentType] = useState<"CPF" | "CNPJ">(payer ? documentTypeOf(payer.cpf) : "CPF");
   const [tenantName, setTenantName] = useState(payer?.name ?? "");
   const [document, setDocument] = useState(payer?.cpf ?? "");
-  const [property, setProperty] = useState(payer?.propertyCode ?? "");
+  const [property, setProperty] = useState(payer?.propertyCode ?? initialProperty ?? "");
   const [date, setDate] = useState(todayIso());
   const [rent, setRent] = useState(payer ? formatMoneyInput(String(toCents(payer.monthlyRent))) : "");
   // Clientes cadastrados completam o CPF/CNPJ do inquilino ao escolher o imóvel.
@@ -180,22 +187,41 @@ export function EntryModal({ properties, documents, onClose, onSaved, rentPaymen
     (Number.isFinite(chargesValue) ? toCents(chargesValue) : 0) +
     (Number.isFinite(finesValue) ? toCents(finesValue) : 0);
 
+  // O que foi preenchido sozinho pode ser trocado ao mudar de imóvel; o que a pessoa digitou fica.
+  const [autoFilled, setAutoFilled] = useState({ tenantName: "", document: "", rent: "" });
+
+  function fillFromProperty(code: string) {
+    const selected = properties.find((item) => item.registrationCode === code);
+    const client = code ? clientOfProperty(clientsStore.items, code, selected?.currentTenant) : null;
+    const nextName = client?.name ?? selected?.currentTenant ?? "";
+    const type = client ? documentTypeOf(client.cpf) : documentType;
+    const nextDocument = client ? (type === "CPF" ? formatCpf(client.cpf) : formatCnpj(client.cpf)) : "";
+    // Aluguel do contrato do inquilino (se houver); senão, o do cadastro do imóvel. Continua editável.
+    const rentSource = client?.monthlyRent ?? selected?.monthlyRent;
+    const nextRent = rentSource !== undefined ? formatMoneyInput(String(toCents(rentSource))) : "";
+    const replaceable = (current: string, previous: string) => !current.trim() || current === previous;
+    if (replaceable(tenantName, autoFilled.tenantName)) setTenantName(nextName);
+    if (replaceable(document, autoFilled.document)) {
+      setDocument(nextDocument);
+      if (client) setDocumentType(type);
+    }
+    if (replaceable(rent, autoFilled.rent)) setRent(nextRent);
+    setAutoFilled({ tenantName: nextName, document: nextDocument, rent: nextRent });
+  }
+
   function selectProperty(code: string) {
     setProperty(code);
-    const selected = properties.find((item) => item.registrationCode === code);
-    const tenant = selected?.currentTenant ? normalizeText(selected.currentTenant) : "";
-    const client =
-      clientsStore.items.find((item) => item.propertyCode === code && tenant && normalizeText(item.name) === tenant) ??
-      currentClientOfProperty(clientsStore.items, code);
-    if (selected?.currentTenant && !tenantName.trim()) setTenantName(selected.currentTenant);
-    else if (client && !tenantName.trim()) setTenantName(client.name);
-    if (client && !document.trim()) {
-      const type = documentTypeOf(client.cpf);
-      setDocumentType(type);
-      setDocument(type === "CPF" ? formatCpf(client.cpf) : formatCnpj(client.cpf));
-    }
-    if (selected && !rent) setRent(formatMoneyInput(String(toCents(selected.monthlyRent))));
+    fillFromProperty(code);
   }
+
+  // Os clientes podem chegar depois de o imóvel ser escolhido (ou vir já escolhido por um link).
+  useEffect(() => {
+    if (rentPayment || !property || document.trim() || clientsStore.loading) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clientes chegam depois da abertura
+    fillFromProperty(property);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando a lista de clientes muda
+  }, [clientsStore.items, clientsStore.loading]);
+
 
   function changeDocumentType(type: "CPF" | "CNPJ") {
     setDocumentType(type);

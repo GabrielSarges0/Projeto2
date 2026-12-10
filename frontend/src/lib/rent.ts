@@ -56,3 +56,27 @@ export function openRents(client: Client, movements: FinancialMovement[]): OpenR
 export function receivePaymentHref(clientId: string, ref: string) {
   return `/financeiro?receber=${encodeURIComponent(clientId)}&ref=${encodeURIComponent(ref)}`;
 }
+
+/**
+ * Mês a receber quando o botão não diz qual: o aluguel em aberto mais antigo; sem nenhum em aberto,
+ * o mês seguinte ao último pago (pagamento adiantado).
+ */
+export function nextRentRef(client: Client, movements: FinancialMovement[]): string {
+  const open = openRents(client, movements);
+  if (open.length > 0) return open[0].ref;
+  const start = refOf(client.contractStartDate);
+  const today = refOf(todayIso());
+  // Sem nada em aberto, o mês atual já está pago (ou o contrato ainda não começou).
+  let ref = start > today ? start : nextRef(today);
+  const paid = new Set(client.payments.map((payment) => payment.ref));
+  for (let guard = 0; paid.has(ref) && guard < 240; guard += 1) ref = nextRef(ref);
+  return ref;
+}
+
+export function receiveNextPaymentHref(clientId: string) {
+  return `/financeiro?receber=${encodeURIComponent(clientId)}`;
+}
+
+export function receivePropertyPaymentHref(propertyCode: string) {
+  return `/financeiro?imovel=${encodeURIComponent(propertyCode)}`;
+}
