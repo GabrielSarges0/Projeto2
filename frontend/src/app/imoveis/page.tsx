@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Building2, Eye, House, KeyRound, Pencil, Plus, Wrench } from "lucide-react";
+import { RentDues } from "@/components/finance/RentDues";
 import { AppShell } from "@/components/layout/AppShell";
 import { Field } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
@@ -21,7 +22,7 @@ import {
   type PropertyRequest,
   type PropertyStatus,
 } from "@/lib/financial-api";
-import { formatCurrency, formatDate, formatDateTime, formatMoneyInput, normalizeText, parseMoney, toCents } from "@/lib/format";
+import { formatCurrency, formatDate, formatDateTime, formatMoneyInput, normalizeText, parseMoney, toCents, todayIso } from "@/lib/format";
 import { useCan } from "@/lib/permissions";
 import { rowClickHandler } from "@/lib/row-click";
 import { useRecords } from "@/lib/records";
@@ -72,6 +73,13 @@ export default function ImoveisPage() {
     void load();
   }, [load]);
 
+  // Atalhos do Painel chegam com a situação já escolhida: /imoveis?situacao=DISPONIVEL
+  useEffect(() => {
+    const situacao = new URLSearchParams(window.location.search).get("situacao");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- parâmetro só existe no navegador
+    if (situacao && (PROPERTY_STATUSES as readonly string[]).includes(situacao)) setStatus(situacao as PropertyStatus);
+  }, []);
+
   const filtered = useMemo(() => {
     const term = normalizeText(search);
     const range = PRICE_RANGES.find((item) => item.value === price) ?? PRICE_RANGES[0];
@@ -83,11 +91,12 @@ export default function ImoveisPage() {
     });
   }, [properties, search, status, price]);
 
-  function handleSaved(property: PropertyItem, created: boolean) {
+  function handleSaved(property: PropertyItem, created: boolean, warning?: string) {
     setProperties((current) => (created ? [...current, property] : current.map((item) => (item.id === property.id ? property : item))));
     setEditing(null);
     setDetails((current) => (current?.id === property.id ? property : current));
-    show(created ? `Imóvel ${property.registrationCode} cadastrado.` : `Imóvel ${property.registrationCode} atualizado.`);
+    if (warning) show(warning, "error");
+    else show(created ? `Imóvel ${property.registrationCode} cadastrado.` : `Imóvel ${property.registrationCode} atualizado.`);
     notifyFinanceChanged();
     void load();
   }
@@ -258,12 +267,31 @@ function PropertyFormModal({
   property: PropertyItem | null;
   existing: PropertyItem[];
   onClose: () => void;
-  onSaved: (property: PropertyItem, created: boolean) => void;
+  onSaved: (property: PropertyItem, created: boolean, warning?: string) => void;
 }) {
   const [code, setCode] = useState(property?.registrationCode ?? nextCode(existing));
   const [address, setAddress] = useState(property?.address ?? "");
   const [status, setStatus] = useState<PropertyStatus>(property?.status ?? "DISPONIVEL");
   const [tenant, setTenant] = useState(property?.currentTenant ?? "");
+  // Inquilino escolhido entre os clientes cadastrados: o vínculo aparece na ficha do imóvel e na do cliente.
+  const canReadClients = useCan("personal");
+  const clientsStore = useRecords("clients", clientSchema, { enabled: canReadClients });
+  const clientOptions = useMemo(
+    () => clientsStore.items.filter((client) => client.contractStatus !== "Encerrado").sort((a, b) => a.name.localeCompare(b.name)),
+    [clientsStore.items]
+  );
+  const [tenantClientId, setTenantClientId] = useState("");
+  // A lista de clientes pode chegar depois da abertura: aí o inquilino atual é reconhecido pelo nome.
+  useEffect(() => {
+    if (tenantClientId || !property?.currentTenant) return;
+    const name = normalizeText(property.currentTenant);
+    const match =
+      clientOptions.find((client) => client.propertyCode === property.registrationCode && normalizeText(client.name) === name) ??
+      clientOptions.find((client) => normalizeText(client.name) === name);
+    if (match) setTenantClientId(match.id);
+  }, [clientOptions, property, tenantClientId]);
+  const tenantClient = clientOptions.find((client) => client.id === tenantClientId) ?? null;
+  const pickClients = canReadClients && clientOptions.length > 0;
   const [rent, setRent] = useState(property ? formatMoneyInput(String(toCents(property.monthlyRent))) : "");
   const [notes, setNotes] = useState(property?.notes ?? "");
   const [errors, setErrors] = useState<FormErrors>({});
@@ -280,7 +308,10 @@ function PropertyFormModal({
       else if (existing.some((item) => item.registrationCode === normalized)) found.code = "Já existe um imóvel com este código.";
     }
     found.address = lengthError(address, "o endereço", 5, 255) ?? undefined;
-    if (status === "OCUPADO") found.tenant = personNameError(tenant, "Nome do inquilino") ?? undefined;
+    if (status === "OCUPADO") {
+      if (pickClients && !tenantClient) found.tenant = "Escolha o cliente que ocupa o imóvel.";
+      else if (!pickClients) found.tenant = personNameError(tenant, "Nome do inquilino") ?? undefined;
+    }
     found.rent = amountError(rentValue, { allowZero: true, label: "Aluguel" }) ?? undefined;
     found.notes = notes.trim().length > 1000 ? "Máximo de 1000 caracteres." : undefined;
     setErrors(found);
@@ -289,7 +320,7 @@ function PropertyFormModal({
     const payload: PropertyRequest = {
       registrationCode: property ? undefined : code.trim().toUpperCase(),
       address: address.trim(),
-      currentTenant: status === "OCUPADO" ? tenant.trim() : null,
+      currentTenant: status === "OCUPADO" ? (pickClients && tenantClient ? tenantClient.name : tenant.trim()) : null,
       monthlyRent: toCents(rentValue) / 100,
       status,
       notes: notes.trim() || null,
@@ -298,6 +329,20 @@ function PropertyFormModal({
     setFormError("");
     try {
       const saved = property ? await propertiesApi.update(property.id, payload) : await propertiesApi.create(payload);
+      // O contrato do cliente passa a apontar para este imóvel, para aparecer em "Clientes vinculados".
+      if (status === "OCUPADO" && pickClients && tenantClient && tenantClient.propertyCode !== saved.registrationCode) {
+        try {
+          await clientsStore.save({
+            ...tenantClient,
+            propertyCode: saved.registrationCode,
+            propertyAddress: saved.address,
+            updatedAt: new Date().toISOString(),
+          });
+        } catch (error) {
+          onSaved(saved, property === null, `Imóvel salvo, mas o cliente não foi vinculado: ${errorMessage(error)}`);
+          return;
+        }
+      }
       onSaved(saved, property === null);
     } catch (error) {
       if (isApiError(error)) {
@@ -370,9 +415,34 @@ function PropertyFormModal({
           {(props) => <input {...props} data-autofocus className="ui-input" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={255} />}
         </Field>
         {status === "OCUPADO" ? (
-          <Field label="Inquilino atual" error={errors.tenant} required>
-            {(props) => <input {...props} className="ui-input" value={tenant} onChange={(e) => setTenant(e.target.value)} maxLength={160} />}
-          </Field>
+          pickClients ? (
+            <Field
+              label="Inquilino atual"
+              error={errors.tenant}
+              required
+              hint={
+                tenantClient && tenantClient.propertyCode !== (property?.registrationCode ?? code.trim().toUpperCase())
+                  ? `O contrato de ${tenantClient.name} passa a ser deste imóvel (hoje está em ${tenantClient.propertyCode}).`
+                  : "Clientes cadastrados em Clientes."
+              }
+            >
+              {(props) => (
+                <select {...props} className="ui-input" value={tenantClientId} onChange={(e) => setTenantClientId(e.target.value)}>
+                  <option value="">Selecione o cliente</option>
+                  {clientOptions.map((client) => (
+                    <option key={client.id} value={client.id}>
+                      {client.name} — {client.cpf}
+                      {client.propertyCode ? ` (${client.propertyCode})` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          ) : (
+            <Field label="Inquilino atual" error={errors.tenant} required hint={canReadClients ? "Nenhum cliente cadastrado ainda: digite o nome." : undefined}>
+              {(props) => <input {...props} className="ui-input" value={tenant} onChange={(e) => setTenant(e.target.value)} maxLength={160} />}
+            </Field>
+          )
         ) : null}
         <Field label="Observações" error={errors.notes} hint={status === "MANUTENCAO" ? "Descreva o serviço em andamento." : "Opcional."}>
           {(props) => <textarea {...props} className="ui-input" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} />}
@@ -388,16 +458,18 @@ function PropertyFormModal({
 }
 
 function PropertyDetailsModal({ property, onClose, onEdit }: { property: PropertyItem; onClose: () => void; onEdit?: () => void }) {
-  const [movements, setMovements] = useState<FinancialMovement[] | null>(null);
+  const [propertyMovements, setPropertyMovements] = useState<FinancialMovement[] | null>(null);
   const canReadClients = useCan("personal");
   const { items: clients } = useRecords("clients", clientSchema, { enabled: canReadClients });
   const linkedClients = clients.filter((client) => client.propertyCode === property.registrationCode);
+  const activeClients = linkedClients.filter((client) => client.contractStatus !== "Encerrado" && client.contractEndDate >= todayIso());
+  const movements = propertyMovements?.slice(0, 8) ?? null;
 
   useEffect(() => {
     financialApi
       .allMovements()
-      .then((all) => setMovements(all.filter((item) => item.propertyRegistration === property.registrationCode).slice(0, 8)))
-      .catch(() => setMovements([]));
+      .then((all) => setPropertyMovements(all.filter((item) => item.propertyRegistration === property.registrationCode)))
+      .catch(() => setPropertyMovements([]));
   }, [property.registrationCode]);
 
   return (
@@ -441,13 +513,20 @@ function PropertyDetailsModal({ property, onClose, onEdit }: { property: Propert
                   <Link href={`/clientes?cliente=${client.id}`} className="ui-link">
                     {client.name}
                   </Link>{" "}
-                  — contrato até {formatDate(client.contractEndDate)}
+                  — contrato até {formatDate(client.contractEndDate)} ·{" "}
+                  <Link href={`/documentos?novo=contrato&cliente=${client.id}`} className="ui-link">
+                    Gerar contrato
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
         </div>
       ) : null}
+
+      {activeClients.map((client) => (
+        <RentDues key={client.id} client={client} movements={propertyMovements} showName={activeClients.length > 1} />
+      ))}
 
       <div>
         <h3 style={{ fontSize: 15, margin: "4px 0 8px", color: "var(--ui-primary)" }}>Últimas movimentações</h3>

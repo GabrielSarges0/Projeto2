@@ -44,6 +44,8 @@ export default function EstoquePage() {
   const [withdrawFor, setWithdrawFor] = useState<InventoryItem | null>(null);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Depois de lançar a compra no Financeiro, mostra onde a saída aparece (mês e lista de saídas).
+  const [launched, setLaunched] = useState<{ label: string; amount: number; date: string } | null>(null);
 
   const movements = movementsStore.items;
   const periodPurchases = movements.filter(
@@ -90,6 +92,24 @@ export default function EstoquePage() {
             ) : null}
           </div>
         </div>
+
+        {launched ? (
+          <div className="ui-alert ui-alert-info" role="status" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <span>
+              A compra de <strong>{launched.label}</strong> ({formatCurrency(launched.amount)}) foi lançada no Financeiro em{" "}
+              <strong>
+                {MONTHS[Number(launched.date.slice(5, 7)) - 1]}/{launched.date.slice(0, 4)}
+              </strong>
+              , no quadro <strong>Saídas</strong>, como “Insumos / DML” (despesa geral, sem imóvel).
+            </span>
+            <Link href={`/financeiro?mes=${Number(launched.date.slice(5, 7))}&ano=${launched.date.slice(0, 4)}`} className="ui-btn ui-btn-secondary ui-btn-sm">
+              Ver no Financeiro
+            </Link>
+            <button type="button" className="ui-link" onClick={() => setLaunched(null)}>
+              Fechar
+            </button>
+          </div>
+        ) : null}
 
         <div className="ui-toolbar">
           <div className="ui-field">
@@ -213,9 +233,10 @@ export default function EstoquePage() {
           item={purchaseFor === "new" ? null : purchaseFor}
           items={itemsStore.items}
           onClose={() => setPurchaseFor(null)}
-          onDone={(message, tone) => {
+          onDone={(message, tone, expense) => {
             setPurchaseFor(null);
             show(message, tone);
+            if (expense) setLaunched(expense);
           }}
           saveItem={itemsStore.save}
           saveMovement={movementsStore.save}
@@ -265,7 +286,7 @@ function PurchaseModal({
   item: InventoryItem | null;
   items: InventoryItem[];
   onClose: () => void;
-  onDone: (message: string, tone?: "success" | "error") => void;
+  onDone: (message: string, tone?: "success" | "error", expense?: { label: string; amount: number; date: string }) => void;
   saveItem: SaveItem;
   saveMovement: SaveMovement;
 }) {
@@ -358,7 +379,11 @@ function PurchaseModal({
           warning = ` Atenção: a saída no Financeiro não foi registrada (${errorMessage(err)}).`;
         }
       }
-      onDone(`Entrada de ${qty} × ${target.name} registrada.${registerExpense && !warning ? " Saída lançada no Financeiro." : ""}${warning}`, warning ? "error" : "success");
+      onDone(
+        `Entrada de ${qty} × ${target.name} registrada.${registerExpense && !warning ? " Saída lançada no Financeiro." : ""}${warning}`,
+        warning ? "error" : "success",
+        registerExpense && !warning ? { label: `${qty} × ${target.name}`, amount: totalCents / 100, date } : undefined
+      );
     } catch (err) {
       setErrors({ form: errorMessage(err) });
       setSaving(false);

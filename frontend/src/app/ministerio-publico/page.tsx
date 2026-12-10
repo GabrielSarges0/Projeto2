@@ -113,10 +113,15 @@ export default function MinisterioPublicoPage() {
       .sort((a, b) => (b.sentAt ?? b.dueDate).localeCompare(a.sentAt ?? a.dueDate));
   }, [ofYear, live, trashed, showTrash, filters, docsById]);
 
-  const upcoming = live
+  const openItems = live
     .filter((item) => item.status === "Pendente" || item.status === "Em revisão")
-    .filter((item) => daysUntil(item.dueDate) <= 7)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  // Prazo vencido sai de "Prazos próximos" e vai para "Prazos atrasados".
+  const overdue = openItems.filter((item) => daysUntil(item.dueDate) < 0);
+  const upcoming = openItems.filter((item) => {
+    const days = daysUntil(item.dueDate);
+    return days >= 0 && days <= 7;
+  });
 
   async function update(item: MpSubmission, patch: Partial<MpSubmission>, action: string) {
     await store.save({ ...item, ...patch, history: [...item.history, { at: new Date().toISOString(), by: userName, action }] });
@@ -218,6 +223,21 @@ export default function MinisterioPublicoPage() {
           ))}
         </div>
 
+        {overdue.length > 0 ? (
+          <div className="ui-alert ui-alert-error" role="alert">
+            <strong>Prazos atrasados:</strong>{" "}
+            {overdue.map((item, index) => (
+              <span key={item.id}>
+                {index > 0 ? " · " : ""}
+                <button type="button" className="ui-link" onClick={() => setDetailId(item.id)}>
+                  {item.title} ({item.referencePeriod})
+                </button>{" "}
+                venceu em {formatDate(item.dueDate)}, atrasado há {-daysUntil(item.dueDate)} dia(s)
+              </span>
+            ))}
+          </div>
+        ) : null}
+
         {upcoming.length > 0 ? (
           <div className="ui-alert ui-alert-info" role="status">
             <strong>Prazos próximos:</strong>{" "}
@@ -229,7 +249,7 @@ export default function MinisterioPublicoPage() {
                   <button type="button" className="ui-link" onClick={() => setDetailId(item.id)}>
                     {item.title} ({item.referencePeriod})
                   </button>{" "}
-                  {days < 0 ? `atrasado há ${-days} dia(s)` : days === 0 ? "vence hoje" : `vence em ${days} dia(s)`}
+                  {days === 0 ? "vence hoje" : `vence em ${days} dia(s)`}
                 </span>
               );
             })}

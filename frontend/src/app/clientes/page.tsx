@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AlertTriangle, Download, ExternalLink, FilePlus2, Paperclip, Pencil, Plus, RefreshCw, Trash2, UserCheck, Users } from "lucide-react";
+import { RentDues, useAllMovements } from "@/components/finance/RentDues";
 import { AppShell } from "@/components/layout/AppShell";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Field } from "@/components/ui/Field";
@@ -101,10 +102,13 @@ function ClientesWorkspace() {
 
   const filtered = useMemo(() => {
     const term = normalizeText(search);
+    // CPF/CNPJ é achado com ou sem pontuação: "123.456.789-09" ou "12345678909".
+    const termDigits = /^[\d.\-/\s]+$/.test(term) ? term.replace(/\D/g, "") : "";
     return clients
       .filter((client) => {
         if (statusFilter !== "TODOS" && displayStatus(client) !== statusFilter) return false;
         if (!term) return true;
+        if (termDigits && (client.cpf.replace(/\D/g, "").includes(termDigits) || client.guarantorCpf.replace(/\D/g, "").includes(termDigits))) return true;
         return normalizeText(`${client.name} ${client.cpf} ${client.propertyCode} ${client.propertyAddress} ${client.guarantorName}`).includes(term);
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -359,6 +363,7 @@ function ClientesWorkspace() {
           }
         >
           <ClientDetails client={selected} />
+          <ClientRentDues client={selected} />
           <section>
             <h3 style={{ fontSize: 15, margin: "4px 0 8px", color: "var(--ui-primary)" }}>Documentos anexados</h3>
             {selected.documents.length === 0 ? (
@@ -459,6 +464,11 @@ function ClientesWorkspace() {
       {toast}
     </AppShell>
   );
+}
+
+function ClientRentDues({ client }: { client: Client }) {
+  const movements = useAllMovements();
+  return <RentDues client={client} movements={movements} />;
 }
 
 function ClientDetails({ client }: { client: Client }) {
@@ -580,9 +590,18 @@ function ClientFormModal({
   const [saving, setSaving] = useState(false);
   const digits = form.cpf.replace(/\D/g, "");
   const isCompany = digits.length > 11;
+  // Locação nova só em imóvel disponível; ao editar, o imóvel atual do contrato continua na lista.
+  // Renovação de quem já mora no imóvel é feita na ficha do contrato ("Renovar 12 meses").
+  const selectableProperties = properties.filter((item) => item.status === "DISPONIVEL" || item.registrationCode === client?.propertyCode);
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function toggleAnalysis(checked: boolean) {
+    set("inAnalysis", checked);
+    // Contrato ainda não assinado não ocupa o imóvel; a pessoa pode marcar de novo se quiser.
+    if (checked) setOccupy(false);
   }
 
   function selectProperty(code: string) {
@@ -612,7 +631,9 @@ function ClientFormModal({
     if (!/^\d{1,2}$/.test(form.residentsCount) || residents > 30) found.residentsCount = "Informe de 0 a 30.";
     found.profession = lengthError(form.profession, "a profissão / atividade", 2, 120) ?? undefined;
     found.assetsDeclared = lengthError(form.assetsDeclared, "os bens / garantia de renda", 3, 300) ?? undefined;
-    if (!properties.some((item) => item.registrationCode === form.propertyCode)) found.propertyCode = "Selecione um imóvel cadastrado.";
+    if (!selectableProperties.some((item) => item.registrationCode === form.propertyCode)) {
+      found.propertyCode = client ? "Selecione um imóvel disponível ou mantenha o atual." : "Selecione um imóvel disponível.";
+    }
     found.monthlyRent = amountError(parseMoney(form.monthlyRent), { label: "Aluguel" }) ?? undefined;
     if (!isValidIsoDate(form.contractStartDate)) found.contractStartDate = "Data inválida.";
     if (!isValidIsoDate(form.contractEndDate)) found.contractEndDate = "Data inválida.";
@@ -657,6 +678,7 @@ function ClientFormModal({
       guarantorPhone: form.guarantorPhone ? formatPhone(form.guarantorPhone) : "—",
       guarantorAssets: form.guarantorAssets.trim() || "—",
       documents: client?.documents ?? [],
+      payments: client?.payments ?? [],
       updatedAt: new Date().toISOString(),
     };
     setSaving(true);
@@ -717,11 +739,20 @@ function ClientFormModal({
 
         <h3 style={{ margin: "6px 0 0", fontSize: 15, color: "var(--ui-primary)" }}>Imóvel e contrato</h3>
         <div className="ui-form-grid">
-          <Field label="Imóvel" error={errors.propertyCode} required>
+          <Field
+            label="Imóvel"
+            error={errors.propertyCode}
+            required
+            hint={
+              selectableProperties.length === 0
+                ? "Nenhum imóvel disponível. Para renovar, use a ficha do contrato."
+                : "Só imóveis disponíveis. Para renovar, use a ficha do contrato."
+            }
+          >
             {(props) => (
               <select {...props} className="ui-input" value={form.propertyCode} onChange={(e) => selectProperty(e.target.value)}>
                 <option value="">Selecione</option>
-                {properties.map((item) => (
+                {selectableProperties.map((item) => (
                   <option key={item.id} value={item.registrationCode}>
                     {item.registrationCode} — {item.address} ({item.status === "DISPONIVEL" ? "disponível" : item.status === "OCUPADO" ? "ocupado" : "manutenção"})
                   </option>
@@ -734,7 +765,7 @@ function ClientFormModal({
           {text("contractEndDate", "Vencimento do contrato", { required: true, type: "date" })}
         </div>
         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, minHeight: 24 }}>
-          <input type="checkbox" checked={form.inAnalysis} onChange={(e) => set("inAnalysis", e.target.checked)} /> Contrato em análise (ainda não assinado)
+          <input type="checkbox" checked={form.inAnalysis} onChange={(e) => toggleAnalysis(e.target.checked)} /> Contrato em análise (ainda não assinado)
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, minHeight: 24 }}>
           <input type="checkbox" checked={occupy} onChange={(e) => setOccupy(e.target.checked)} /> Marcar o imóvel como ocupado por este inquilino

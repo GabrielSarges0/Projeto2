@@ -12,6 +12,15 @@ export const clientDocumentSchema = z.object({
   category: z.string(),
 });
 
+/** Aluguel recebido pelo botão "Receber pagamento": diz qual mês (parcela) a entrada do Financeiro pagou. */
+export const rentPaymentSchema = z.object({
+  ref: z.string().regex(/^\d{4}-\d{2}$/),
+  movementId: z.number(),
+  amount: z.number(),
+  date: isoDate,
+});
+export type RentPayment = z.infer<typeof rentPaymentSchema>;
+
 export const clientSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -34,6 +43,7 @@ export const clientSchema = z.object({
   guarantorPhone: z.string(),
   guarantorAssets: z.string(),
   documents: z.array(clientDocumentSchema).default([]),
+  payments: z.array(rentPaymentSchema).default([]),
   updatedAt: z.string().optional(),
 });
 export type Client = z.infer<typeof clientSchema>;

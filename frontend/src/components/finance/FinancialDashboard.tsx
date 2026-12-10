@@ -20,9 +20,9 @@ import {
 import { MONTHS, formatCurrency, formatDate } from "@/lib/format";
 import { useCan } from "@/lib/permissions";
 import { useRecords } from "@/lib/records";
-import { documentSchema, type DocumentItem } from "@/lib/schemas";
+import { clientSchema, documentSchema, type DocumentItem } from "@/lib/schemas";
 import { HistoryView } from "./HistoryView";
-import { EntryModal, ExpenseModal } from "./TransactionModals";
+import { EntryModal, ExpenseModal, type RentPaymentTarget } from "./TransactionModals";
 import styles from "@/app/financeiro/financeiro.module.css";
 
 const emptySummary: FinancialSummary = { income: 0, expense: 0, balance: 0 };
@@ -47,6 +47,38 @@ export function FinancialDashboard() {
   const exporter = useSpreadsheetExport(show);
   const { items: documents } = useRecords("documents", documentSchema);
   const canEdit = useCan("edit");
+  const canReadClients = useCan("personal");
+  const clientsStore = useRecords("clients", clientSchema, { enabled: canReadClients });
+  const [pendingPayment, setPendingPayment] = useState<{ clientId: string; ref: string } | null>(null);
+  const [rentPayment, setRentPayment] = useState<RentPaymentTarget | null>(null);
+
+  // Links de outras telas: ?mes=10&ano=2026 (atalho do Painel) e ?receber=<cliente>&ref=AAAA-MM ("Receber pagamento").
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mes = Number(params.get("mes"));
+    const ano = Number(params.get("ano"));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- parâmetros só existem no navegador
+    if (Number.isInteger(mes) && mes >= 1 && mes <= 12) setMonth(mes);
+    if (Number.isInteger(ano) && ano >= 2000 && ano <= 2100) setYear(ano);
+    const clientId = params.get("receber");
+    const ref = params.get("ref");
+    if (clientId && ref && /^\d{4}-\d{2}$/.test(ref)) setPendingPayment({ clientId, ref });
+    if (params.size > 0) window.history.replaceState(null, "", "/financeiro");
+  }, []);
+
+  // Abre a entrada do aluguel quando o contrato chega do servidor.
+  useEffect(() => {
+    if (!pendingPayment || clientsStore.loading) return;
+    const client = clientsStore.items.find((item) => item.id === pendingPayment.clientId);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- contrato chega depois da abertura
+    setPendingPayment(null);
+    if (!client || !canEdit) {
+      show(canEdit ? "Contrato não encontrado para receber o pagamento." : "Seu papel não pode registrar entradas.", "error");
+      return;
+    }
+    setRentPayment({ client, ref: pendingPayment.ref });
+    setModal("entry");
+  }, [pendingPayment, clientsStore.loading, clientsStore.items, canEdit, show]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,6 +125,7 @@ export function FinancialDashboard() {
 
   function handleSaved(movement: FinancialMovement, warning?: string) {
     setModal(null);
+    setRentPayment(null);
     const [y, m] = movement.date.split("-").map(Number);
     if (y !== year || m !== month) {
       setYear(y);
@@ -206,7 +239,16 @@ export function FinancialDashboard() {
       )}
 
       {modal === "entry" ? (
-        <EntryModal properties={properties} documents={documents} onClose={() => setModal(null)} onSaved={handleSaved} />
+        <EntryModal
+          properties={properties}
+          documents={documents}
+          rentPayment={rentPayment ?? undefined}
+          onClose={() => {
+            setModal(null);
+            setRentPayment(null);
+          }}
+          onSaved={handleSaved}
+        />
       ) : null}
       {modal === "expense" ? (
         <ExpenseModal properties={properties} documents={documents} onClose={() => setModal(null)} onSaved={handleSaved} />

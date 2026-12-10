@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Field } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { clientPrefill } from "@/lib/client-prefill";
 import { FOLDER_IDS, createDocument } from "@/lib/documents";
 import { deleteFileContent, downloadDataUrl, downloadText, loadFileContent } from "@/lib/files";
 import { errorMessage } from "@/lib/financial-api";
@@ -101,16 +102,7 @@ export default function DocumentosPage() {
     const client = clientsStore.items.find((item) => item.id === newDoc.clientId);
     if (!client) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- dados do cliente chegam depois da abertura
-    setNewDoc({
-      ...newDoc,
-      prefill: {
-        imovel: `${client.propertyCode} - ${client.propertyAddress}`,
-        inquilino: client.name,
-        cpfCnpj: client.cpf,
-        fiador: client.guarantorName,
-        valor: new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(client.monthlyRent),
-      },
-    });
+    setNewDoc({ ...newDoc, prefill: clientPrefill(client) });
   }, [newDoc, clientsStore.loading, clientsStore.items]);
 
   const currentFolder = folders.find((folder) => folder.id === currentFolderId) ?? null;

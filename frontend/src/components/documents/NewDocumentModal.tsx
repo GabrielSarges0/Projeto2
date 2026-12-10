@@ -5,12 +5,14 @@ import Link from "next/link";
 import { ArrowLeft, FilePlus2, FileText, Paperclip, PenLine, Settings2, ShieldCheck, Upload, X } from "lucide-react";
 import { Field } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
+import { clientPrefill, currentClientOfProperty } from "@/lib/client-prefill";
 import { createDocument } from "@/lib/documents";
 import { ACCEPTED_FILE_TYPES, fileTooLargeMessage } from "@/lib/files";
 import { errorMessage, propertiesApi, type PropertyItem } from "@/lib/financial-api";
 import { formatFileSize, formatMoneyInput, isValidIsoDate, parseMoney, todayIso } from "@/lib/format";
-import { DOCUMENT_CATEGORIES, type DocumentCategory, type DocumentItem, type DocumentSignature, type Folder } from "@/lib/schemas";
+import { DOCUMENT_CATEGORIES, clientSchema, type DocumentCategory, type DocumentItem, type DocumentSignature, type Folder } from "@/lib/schemas";
 import { useCan } from "@/lib/permissions";
+import { useRecords } from "@/lib/records";
 import { DOCUMENT_TEMPLATES, findTemplate, renderTemplate, useTemplateSettings, type DocumentTemplate } from "@/lib/templates";
 import { DocumentPreview } from "./DocumentPreview";
 import { SignDocumentModal } from "./SignDocumentModal";
@@ -193,6 +195,11 @@ function TemplateForm({
     includeQrCode: true,
   }));
   const [showSignModal, setShowSignModal] = useState(false);
+  // Ao escolher o imóvel, os dados da locação dele (locatário, fiador, aluguel...) entram sozinhos.
+  const canReadClients = useCan("personal");
+  const { items: clients } = useRecords("clients", clientSchema, { enabled: canReadClients && needsProperties });
+  const [linkedClientId, setLinkedClientId] = useState<string | null>(clientId);
+  const [autoFilledFrom, setAutoFilledFrom] = useState<string | null>(null);
 
   useEffect(() => {
     if (!needsProperties) return;
@@ -204,6 +211,29 @@ function TemplateForm({
 
   function set(key: string, value: string) {
     setData((current) => ({ ...current, [key]: value }));
+  }
+
+  function selectProperty(key: string, value: string) {
+    const code = value.split(" - ")[0];
+    const client = value ? currentClientOfProperty(clients, code) : null;
+    if (!client) {
+      set(key, value);
+      setAutoFilledFrom(null);
+      return;
+    }
+    const fromClient = clientPrefill(client);
+    setData((current) => {
+      const next = { ...current, [key]: value };
+      template.fields.forEach((field) => {
+        if (field.key === key || !(field.key in fromClient)) return;
+        // Só completa o que está vazio ou veio de outra locação; o que a pessoa digitou fica.
+        const untouched = !current[field.key]?.trim() || (field.type === "date" && current[field.key] === todayIso());
+        if (untouched || autoFilledFrom) next[field.key] = fromClient[field.key];
+      });
+      return next;
+    });
+    setLinkedClientId(client.id);
+    setAutoFilledFrom(client.name);
   }
 
   function validate(): Record<string, string> {
@@ -263,7 +293,7 @@ function TemplateForm({
         template: template.id,
         templateData: trimmed,
         rendered,
-        clientId,
+        clientId: linkedClientId,
         signed: true,
         signature: finalSignature,
       });
@@ -297,7 +327,7 @@ function TemplateForm({
                       ))}
                     </select>
                   ) : field.type === "property" ? (
-                    <select {...props} className="ui-input" value={data[field.key]} onChange={(e) => set(field.key, e.target.value)}>
+                    <select {...props} className="ui-input" value={data[field.key]} onChange={(e) => selectProperty(field.key, e.target.value)}>
                       <option value="">Selecione o imóvel</option>
                       {data[field.key] && !properties.some((p) => `${p.registrationCode} - ${p.address}` === data[field.key]) ? (
                         <option value={data[field.key]}>{data[field.key]}</option>
@@ -325,6 +355,11 @@ function TemplateForm({
                 }
               </Field>
             ))}
+            {autoFilledFrom ? (
+              <p className="ui-field-hint" role="status" style={{ margin: 0 }}>
+                Dados preenchidos com a locação de {autoFilledFrom}. Revise antes de salvar.
+              </p>
+            ) : null}
             <FolderSelect folders={folders} value={folderId} onChange={setFolderId} />
             <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <div>

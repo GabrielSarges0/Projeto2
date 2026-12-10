@@ -114,10 +114,10 @@ export function DashboardHome() {
 
   const cards = [
     { label: "Total de imóveis", value: metrics?.totalProperties, icon: Building2, href: "/imoveis" },
-    { label: "Ocupados", value: metrics?.occupied, icon: KeyRound, href: "/imoveis" },
-    { label: "Disponíveis", value: metrics?.available, icon: Home, href: "/imoveis" },
-    { label: "Em manutenção", value: metrics?.underMaintenance, icon: Wrench, href: "/imoveis" },
-    { label: `Saldo de ${MONTHS[month - 1]}`, value: summary ? formatCurrency(summary.balance) : undefined, icon: Banknote, href: "/financeiro" },
+    { label: "Ocupados", value: metrics?.occupied, icon: KeyRound, href: "/imoveis?situacao=OCUPADO" },
+    { label: "Disponíveis", value: metrics?.available, icon: Home, href: "/imoveis?situacao=DISPONIVEL" },
+    { label: "Em manutenção", value: metrics?.underMaintenance, icon: Wrench, href: "/imoveis?situacao=MANUTENCAO" },
+    { label: `Saldo de ${MONTHS[month - 1]}`, value: summary ? formatCurrency(summary.balance) : undefined, icon: Banknote, href: `/financeiro?mes=${month}&ano=${year}` },
   ];
 
   return (
@@ -365,7 +365,11 @@ export function DashboardHome() {
                       <span>
                         {item.title} <span className="ui-field-hint">({item.referencePeriod})</span>
                       </span>
-                      <span className="ui-field-hint">prazo {formatDate(item.dueDate)}</span>
+                      {daysUntil(item.dueDate) < 0 ? (
+                        <span className="ui-badge ui-badge-danger">atrasado desde {formatDate(item.dueDate)}</span>
+                      ) : (
+                        <span className="ui-field-hint">prazo {formatDate(item.dueDate)}</span>
+                      )}
                     </li>
                   ))}
                 </ul>

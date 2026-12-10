@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Paperclip, Plus, X } from "lucide-react";
 import { Field } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
+import { currentClientOfProperty } from "@/lib/client-prefill";
 import { FOLDER_IDS, createDocument, updateDocument } from "@/lib/documents";
 import { ACCEPTED_FILE_TYPES, fileTooLargeMessage } from "@/lib/files";
 import {
@@ -14,8 +15,11 @@ import {
   type FinancialMovement,
   type PropertyItem,
 } from "@/lib/financial-api";
-import { formatCurrency, formatMoneyInput, parseMoney, toCents, todayIso } from "@/lib/format";
-import type { DocumentItem } from "@/lib/schemas";
+import { formatCurrency, formatMoneyInput, normalizeText, parseMoney, toCents, todayIso } from "@/lib/format";
+import { useCan } from "@/lib/permissions";
+import { useRecords } from "@/lib/records";
+import { refLabel } from "@/lib/rent";
+import { clientSchema, type Client, type DocumentItem } from "@/lib/schemas";
 import {
   EARLIEST_DATE,
   amountError,
@@ -137,13 +141,24 @@ function propertyLabel(property: PropertyItem) {
 // ---------------------------------------------------------------- Entrada
 type EntryErrors = Partial<Record<"tenantName" | "document" | "property" | "date" | "rent" | "charges" | "fines" | "receipt", string>>;
 
-export function EntryModal({ properties, documents, onClose, onSaved }: CommonProps) {
-  const [documentType, setDocumentType] = useState<"CPF" | "CNPJ">("CPF");
-  const [tenantName, setTenantName] = useState("");
-  const [document, setDocument] = useState("");
-  const [property, setProperty] = useState("");
+/** Pagamento de um aluguel em aberto (botão "Receber pagamento"): contrato e mês de referência. */
+export type RentPaymentTarget = { client: Client; ref: string };
+
+function documentTypeOf(value: string): "CPF" | "CNPJ" {
+  return value.replace(/\D/g, "").length > 11 ? "CNPJ" : "CPF";
+}
+
+export function EntryModal({ properties, documents, onClose, onSaved, rentPayment }: CommonProps & { rentPayment?: RentPaymentTarget }) {
+  const payer = rentPayment?.client;
+  const [documentType, setDocumentType] = useState<"CPF" | "CNPJ">(payer ? documentTypeOf(payer.cpf) : "CPF");
+  const [tenantName, setTenantName] = useState(payer?.name ?? "");
+  const [document, setDocument] = useState(payer?.cpf ?? "");
+  const [property, setProperty] = useState(payer?.propertyCode ?? "");
   const [date, setDate] = useState(todayIso());
-  const [rent, setRent] = useState("");
+  const [rent, setRent] = useState(payer ? formatMoneyInput(String(toCents(payer.monthlyRent))) : "");
+  // Clientes cadastrados completam o CPF/CNPJ do inquilino ao escolher o imóvel.
+  const canReadClients = useCan("personal");
+  const clientsStore = useRecords("clients", clientSchema, { enabled: canReadClients });
   const [showCharges, setShowCharges] = useState(false);
   const [chargesDesc, setChargesDesc] = useState("");
   const [charges, setCharges] = useState("");
@@ -168,7 +183,17 @@ export function EntryModal({ properties, documents, onClose, onSaved }: CommonPr
   function selectProperty(code: string) {
     setProperty(code);
     const selected = properties.find((item) => item.registrationCode === code);
+    const tenant = selected?.currentTenant ? normalizeText(selected.currentTenant) : "";
+    const client =
+      clientsStore.items.find((item) => item.propertyCode === code && tenant && normalizeText(item.name) === tenant) ??
+      currentClientOfProperty(clientsStore.items, code);
     if (selected?.currentTenant && !tenantName.trim()) setTenantName(selected.currentTenant);
+    else if (client && !tenantName.trim()) setTenantName(client.name);
+    if (client && !document.trim()) {
+      const type = documentTypeOf(client.cpf);
+      setDocumentType(type);
+      setDocument(type === "CPF" ? formatCpf(client.cpf) : formatCnpj(client.cpf));
+    }
     if (selected && !rent) setRent(formatMoneyInput(String(toCents(selected.monthlyRent))));
   }
 
@@ -251,10 +276,27 @@ export function EntryModal({ properties, documents, onClose, onSaved }: CommonPr
         .filter(Boolean)
         .join(" + ");
       let warning: string | undefined;
+      const reference = rentPayment ? `, referente ao aluguel de ${refLabel(rentPayment.ref)}` : "";
       try {
-        await linkReceipt(receipt, documents, movement, `Entrada de ${movement.tenantName} (${property}): ${details}.`, "Recibo");
+        await linkReceipt(receipt, documents, movement, `Entrada de ${movement.tenantName} (${property})${reference}: ${details}.`, "Recibo");
       } catch (error) {
         warning = `Entrada salva, mas o recibo não foi anexado: ${errorMessage(error)}`;
+      }
+      if (rentPayment) {
+        // O contrato guarda qual mês esta entrada pagou; assim o aluguel sai da lista de "em aberto".
+        const current = clientsStore.items.find((item) => item.id === rentPayment.client.id) ?? rentPayment.client;
+        try {
+          await clientsStore.save({
+            ...current,
+            payments: [
+              ...current.payments.filter((payment) => payment.ref !== rentPayment.ref),
+              { ref: rentPayment.ref, movementId: movement.id, amount: totalCents / 100, date },
+            ],
+            updatedAt: new Date().toISOString(),
+          });
+        } catch (error) {
+          warning = `Entrada salva, mas o mês de referência não foi marcado como pago no contrato: ${errorMessage(error)}`;
+        }
       }
       onSaved(movement, warning);
     } catch (error) {
@@ -276,7 +318,7 @@ export function EntryModal({ properties, documents, onClose, onSaved }: CommonPr
 
   return (
     <Modal
-      title="Registro de entrada"
+      title={rentPayment ? "Receber pagamento" : "Registro de entrada"}
       wide
       onClose={onClose}
       busy={saving}
@@ -292,6 +334,12 @@ export function EntryModal({ properties, documents, onClose, onSaved }: CommonPr
       }
     >
       <form id="entry-form" onSubmit={handleSubmit} noValidate style={{ display: "grid", gap: 14 }}>
+        {rentPayment ? (
+          <p className="ui-alert ui-alert-info" role="status" style={{ margin: 0 }}>
+            Recebendo o aluguel de <strong>{refLabel(rentPayment.ref)}</strong> do contrato de <strong>{rentPayment.client.name}</strong> (
+            {rentPayment.client.propertyCode}). Confira os valores antes de finalizar.
+          </p>
+        ) : null}
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
           <legend className="ui-label" style={{ marginBottom: 6 }}>
             Inquilino
