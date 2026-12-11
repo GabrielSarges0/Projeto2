@@ -596,11 +596,16 @@ function toForm(client: Client | null): FormState {
     contractEndDate: client?.contractEndDate ?? addMonthsIso(start, 12),
     inAnalysis: client?.contractStatus === "Em Análise",
     guarantorName: client?.guarantorName ?? "",
-    guarantorCpf: client?.guarantorCpf ?? "",
-    guarantorRelationship: client?.guarantorRelationship ?? "",
-    guarantorPhone: client?.guarantorPhone ?? "",
-    guarantorAssets: client?.guarantorAssets ?? "",
+    guarantorCpf: blankIfDash(client?.guarantorCpf),
+    guarantorRelationship: blankIfDash(client?.guarantorRelationship),
+    guarantorPhone: blankIfDash(client?.guarantorPhone),
+    guarantorAssets: blankIfDash(client?.guarantorAssets),
   };
+}
+
+/** Campos opcionais vazios são guardados como "—" (ou "-"): ao editar, voltam a ficar em branco. */
+function blankIfDash(value: string | undefined): string {
+  return !value || /^[-—]$/.test(value.trim()) ? "" : value;
 }
 
 function ClientFormModal({
